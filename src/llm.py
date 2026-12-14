@@ -34,19 +34,22 @@ def _one_line(s: str) -> str:
 
 
 def build_prompt(query: str, chunks: list[dict] | None, history: list[dict] | None = None,
-                 sufficient: bool = True) -> str:
+                 sufficient: bool = True, extra: list[dict] | None = None) -> str:
     """Build the full prompt string with labelled sections:
     Goal, Context, Conversation history, Question, Constraint, Format, Example.
 
     chunks: dicts with 'tag' (policy ID such as 'P05', or 'MEMORY') and 'text'; each is written as
     '- [TAG] text'. Pass sufficient=False (or no chunks) to mark the context as INSUFFICIENT.
     history: list of {'role': 'user'|'AI', 'text': ...} turns (the memory buffer view).
+    extra: further chunks (e.g. [MEMORY] key facts and recalled turns, Part E) listed after the main chunks;
+    they are also listed under an INSUFFICIENT marker, which still makes the mock LLM refuse.
     """
     static = load_static_prompt()
+    lines = [f"- [{c['tag']}] {_one_line(c['text'])}" for c in (extra or [])]
     if sufficient and chunks:
-        context = "\n".join(f"- [{c['tag']}] {_one_line(c['text'])}" for c in chunks)
+        context = "\n".join([f"- [{c['tag']}] {_one_line(c['text'])}" for c in chunks] + lines)
     else:
-        context = f"{INSUFFICIENT} (no policy chunk reached the minimum similarity score)"
+        context = "\n".join([f"{INSUFFICIENT} (no policy chunk reached the minimum similarity score)"] + lines)
     hist = "\n".join(f"{h['role']}: {_one_line(h['text'])}" for h in (history or [])) or "(none)"
     return "\n\n".join([
         f"## Goal\n{static['Goal']}",
