@@ -1,0 +1,8 @@
+{
+  "restaurant_rating_fill": 4.1,
+  "customer_age_fill": 41.0,
+  "order_value_q1": 245.0,
+  "order_value_q3": 429.0,
+  "order_value_lower_fence": -31.0,
+  "order_value_upper_fence": 705.0
+}
