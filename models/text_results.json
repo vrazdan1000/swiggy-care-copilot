@@ -1,0 +1,7 @@
+{
+  "macro_f1_tfidf": 0.9500499548438923,
+  "macro_f1_mlp": 0.9722083191718652,
+  "routing": "mlp",
+  "n_errors_tfidf": 9,
+  "n_errors_mlp": 5
+}
