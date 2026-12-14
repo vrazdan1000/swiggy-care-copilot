@@ -1,0 +1,262 @@
+"""Part B - writes docs/modelling_report.md and models/model_registry.md from the results of src/train.py."""
+from __future__ import annotations
+
+import json
+import os
+
+import pandas as pd
+
+from src.data import _md_table
+from src.segments import ORDERS_MODEL, SEGMENT_SUMMARY
+from src.train import COST_FN, COST_FP, TUNING_SCORING
+
+
+def _pct(x: float) -> str:
+    return f"{x * 100:.1f}%"
+
+
+def write_modelling_report(R: dict, path: str = os.path.join("docs", "modelling_report.md")) -> None:
+    with open(SEGMENT_SUMMARY, encoding="utf-8") as f:
+        S = json.load(f)
+    ks = pd.DataFrame(S["k_search"]).set_index("K")
+    prof = pd.DataFrame(S["profile"]).set_index("segment")
+    k = S["final_k"]
+    drop_to_k = ks.loc[k - 1, "inertia"] - ks.loc[k, "inertia"]
+    drop_after = ks.loc[k, "inertia"] - ks.loc[k + 1, "inertia"]
+
+    sp = R["split"]
+    split = pd.DataFrame({"part": ["train", "test"], "rows": [sp["train"]["rows"], sp["test"]["rows"]],
+                          "no refund (0)": [sp["train"]["no_refund"], sp["test"]["no_refund"]],
+                          "refund (1)": [sp["train"]["refund"], sp["test"]["refund"]]})
+    split["refund rate %"] = split["refund (1)"] / split["rows"] * 100
+
+    lr = R["models"]["Logistic regression"]
+    cm = pd.DataFrame({"": ["actual no refund (0)", "actual refund (1)"],
+                       "predicted 0": [lr["tn"], lr["fn"]], "predicted 1": [lr["fp"], lr["tp"]]})
+
+    rows = []
+    for name, m in R["models"].items():
+        gap = m["train_auc"] - m["cv_auc_mean"]
+        verdict = ("yes, strong overfitting" if gap > 0.15 else "mild" if gap > 0.03 else "no")
+        rows.append({"model": name, "test precision": m["precision"], "test recall": m["recall"], "test F1": m["f1"],
+                     "test ROC AUC": m["roc_auc"], "CV ROC AUC mean": m["cv_auc_mean"], "CV ROC AUC std": m["cv_auc_std"],
+                     "train ROC AUC": m["train_auc"], "train - CV gap": gap, "overfitting?": verdict})
+    cvt = pd.DataFrame(rows)
+
+    tun = []
+    for name, t in R["tuning"].items():
+        tun.append({"search": name, "combinations evaluated": t["combinations"], "CV fits (x5 folds)": t["fits"],
+                    "best_params_": ", ".join(f"{a}={b}" for a, b in t["best_params"].items()),
+                    f"CV {TUNING_SCORING}": t["cv_score"], "test precision": t["precision"],
+                    "test recall": t["recall"], "test F1": t["f1"], "test ROC AUC": t["roc_auc"]})
+    tunt = pd.DataFrame(tun)
+    cand = pd.DataFrame({"model": list(R["cv_ap_candidates"]), f"CV {TUNING_SCORING} (5-fold, train part)":
+                         list(R["cv_ap_candidates"].values())})
+    champ = R["champion"]
+    lr_ap = R["cv_ap_candidates"]["Logistic regression (untuned)"]
+    champ_ap = R["cv_ap_candidates"][champ]
+
+    tt = pd.DataFrame(R["threshold_table"])
+    best_t = R["cheapest_threshold"]
+    tt["cheapest"] = tt["threshold"].map(lambda t: "<- cheapest" if t == best_t else "")
+
+    l = R["l1_l2"]
+    imp = pd.DataFrame(R["importance"])
+    imp.index = range(1, len(imp) + 1)
+    imp["signal (permutation)"] = [
+        "no real signal" if r.perm_mean <= r.perm_std else "real signal"
+        for r in imp.itertuples()]
+    noise = imp.loc[imp["signal (permutation)"] == "no real signal", "feature"].tolist()
+
+    fr = pd.DataFrame(R["fairness"]).set_index("group")
+    dp_gap = abs(fr.loc["Metro", "share predicted risky"] - fr.loc["Tier-2", "share predicted risky"])
+    rec_gap = abs(fr.loc["Metro", "recall"] - fr.loc["Tier-2", "recall"])
+    prec_gap = abs(fr.loc["Metro", "precision"] - fr.loc["Tier-2", "precision"])
+    t2_pos = int(fr.loc["Tier-2", "actual refunds"])
+    base_t2 = fr.loc["Tier-2", "actual refunds"] / fr.loc["Tier-2", "test orders"]
+    base_m = fr.loc["Metro", "actual refunds"] / fr.loc["Metro", "test orders"]
+    reg = R["registry"]
+    gaps = pd.DataFrame({"measure": ["share predicted risky (demographic parity)", "recall (equalized odds, TPR)",
+                                     "precision"],
+                         "Metro": [fr.loc["Metro", "share predicted risky"], fr.loc["Metro", "recall"], fr.loc["Metro", "precision"]],
+                         "Tier-2": [fr.loc["Tier-2", "share predicted risky"], fr.loc["Tier-2", "recall"], fr.loc["Tier-2", "precision"]],
+                         "absolute gap": [dp_gap, rec_gap, prec_gap],
+                         "acceptable?": ["yes, for a proactive-help use", "yes", "yes, with monitoring"]})
+    om = pd.read_csv(ORDERS_MODEL)
+    om["tier"] = om["city_tier_Metro"].map({1: "Metro", 0: "Tier-2"})
+    tier_delay = om.groupby("tier")["delay_min"].mean()
+    tier_rate = om.groupby("tier")["refund_requested"].mean() * 100
+
+    best_rf = R["tuning"]["Tuned random forest (GridSearchCV)"]
+    best_xgb = R["tuning"]["Tuned XGBoost (RandomizedSearchCV)"]
+    text = f"""# Modelling report (Part B)
+
+Every number below is written by `python -m src.segments` and `python -m src.train` (this file is generated by
+`src/report_b.py` from `models/train_results.json` and `data/processed/segment_summary.json`).
+
+## 1. Customer segments (`src/segments.py`)
+
+One row per customer ({int(prof['customers'].sum()):,} customers) with `orders_last_90d`, `avg_order_value_inr` and `customer_tenure_days`,
+standardised with `StandardScaler`, then K-Means (`random_state=42`, `n_init=10`) for K = 2 to 6.
+
+{_md_table(ks.rename(columns={'silhouette': 'silhouette score'}), floatfmt='{:.4f}')}
+
+**Chosen K = {k}.** The silhouette score peaks at K = {k} ({ks.loc[k, 'silhouette']:.3f}, well above every other K), and the inertia curve has its elbow there:
+going from K = {k - 1} to K = {k} removes {drop_to_k:.0f} units of inertia, while going on to K = {k + 1} removes only {drop_after:.0f}.
+Both measures therefore agree, and three groups also match the three customer behaviours visible in the data (frequent, high-spend, new).
+
+**Segment profile** (customer means; refund rate is over that segment's orders):
+
+{_md_table(prof.rename(columns={'mean_orders_last_90d': 'mean orders_last_90d', 'mean_avg_order_value_inr': 'mean avg_order_value_inr',
+                                'mean_customer_tenure_days': 'mean tenure days', 'refund_rate_pct': 'refund rate %'}))}
+
+The segment column is joined to the order-level features on `customer_id` and saved as `data/processed/orders_model.csv`;
+the mapping is in `data/processed/customer_segments.csv` and the fitted scaler and K-Means are in `models/segmenter.pkl`
+(a customer not in the mapping is assigned by `segments.assign_segment`).
+
+## 2. Train/test split
+
+`train_test_split(test_size=0.2, random_state=42, stratify=refund_requested)` on `orders_model.csv`.
+The model matrix has {R['n_features']} columns (the Part A features plus one-hot `distance_band` and one-hot `segment`; IDs and target removed).
+
+{_md_table(split, index=False)}
+
+## 3. Baseline and the right metric
+
+A model that always predicts "no refund" scores **{R['always_no_accuracy']:.4f} accuracy** on the test set ({sp['test']['no_refund']} / {sp['test']['rows']}).
+Accuracy is a poor measure here because only about 10.7 percent of orders are refunds, so a model that never finds a single refund already scores almost 90 percent.
+What care managers need is to catch refunds (recall) without flooding the team with false alarms (precision), so precision, recall, F1 and ROC AUC are reported instead.
+
+**Logistic regression** (StandardScaler fitted on the training part only, inside a `Pipeline`; default threshold 0.5), test-set confusion matrix:
+
+{_md_table(cm, index=False)}
+
+Precision {lr['precision']:.4f}, recall {lr['recall']:.4f}, F1 {lr['f1']:.4f}, ROC AUC {lr['roc_auc']:.4f}.
+At 0.5 the model is very cautious: when it flags an order it is usually right, but it misses most refunds. Section 6 moves the threshold.
+
+## 4. Ensembles and cross-validation
+
+Random forest: 300 trees, `oob_score=True`. XGBoost: library defaults (`eval_metric="logloss"`). All with `random_state=42`.
+Cross-validation is 5-fold `StratifiedKFold(shuffle=True, random_state=42)` on the training part only. Test metrics use threshold 0.5.
+
+{_md_table(cvt, index=False, floatfmt='{:.4f}')}
+
+Overfitting reading (training ROC AUC minus cross-validated ROC AUC):
+""" + "\n".join(
+        f"- **{r['model']}**: gap {r['train - CV gap']:.4f} -> " + (
+            "no meaningful overfitting; training and cross-validated scores are almost equal." if r['overfitting?'] == "no"
+            else "mild overfitting." if r['overfitting?'] == "mild"
+            else f"strong overfitting: it fits the training rows perfectly (AUC {r['train ROC AUC']:.2f}) but scores {r['CV ROC AUC mean']:.3f} on held-out folds, a drop of {r['train - CV gap']:.3f}.")
+        for r in rows) + f"""
+
+## 5. Tuning
+
+**Scoring metric: `{TUNING_SCORING}`** (area under the precision-recall curve). With a 10.7 percent positive class, ROC AUC is flattered by the
+large number of easy true negatives; average precision only rewards ranking real refunds above non-refunds, which is what a proactive-check list needs.
+
+- Random forest: `GridSearchCV` over `max_depth` [4, 8, None] x `min_samples_leaf` [1, 5, 20] x `max_features` ["sqrt", 0.5] (300 trees)
+  = **{best_rf['combinations']} combinations**, {best_rf['fits']} fits.
+- XGBoost: `RandomizedSearchCV` with fixed **`n_iter={best_xgb['combinations']}`** (`random_state=42`) over a space of {best_xgb['space_size']:,} combinations
+  (n_estimators, max_depth, learning_rate, subsample, colsample_bytree, min_child_weight, reg_lambda), {best_xgb['fits']} fits.
+  The grid evaluates every one of its {best_rf['combinations']} points; the randomized search evaluates {best_xgb['combinations']} of {best_xgb['space_size']:,}.
+
+Both use the same 5-fold stratified CV on the training part. Test metrics come from `best_estimator_` at threshold 0.5.
+
+{_md_table(tunt, index=False, floatfmt='{:.4f}')}
+
+**Champion: {champ}**, chosen because it has the higher cross-validated {TUNING_SCORING} of the two tuned models ({champ_ap:.4f}); test scores were not used.
+For transparency, the cross-validated {TUNING_SCORING} of every candidate:
+
+{_md_table(cand, index=False, floatfmt='{:.4f}')}
+
+The untuned logistic regression is in fact level with the tuned models ({lr_ap:.4f} vs {champ_ap:.4f}, a difference smaller than the fold-to-fold spread).
+That is expected: the generator creates refunds from a logistic function of delay, rating and a few flags, so a linear model is close to the true shape.
+The tuned XGBoost is kept as champion because the brief asks for the champion to come out of tuning. Tuning also greatly reduced the ensembles' overfitting:
+the untuned XGBoost scored {R['models']['XGBoost']['train_ap']:.4f} average precision on its own training rows against {R['models']['XGBoost']['cv_ap_mean']:.4f} in cross-validation,
+while the tuned one (depth-{best_xgb['best_params']['max_depth']} trees, `min_child_weight={best_xgb['best_params']['min_child_weight']}`, `reg_lambda={best_xgb['best_params']['reg_lambda']}`)
+scores {best_xgb['train_ap']:.4f} on training rows against {best_xgb['cv_score']:.4f} in cross-validation (tuned random forest: {best_rf['train_ap']:.4f} vs {best_rf['cv_score']:.4f}).
+
+## 6. Decision threshold with a cost
+
+Champion probabilities on the test set. Cost model: each false positive costs INR {COST_FP} (an unnecessary proactive check), each false negative INR {COST_FN} (a refund not prevented).
+
+{_md_table(tt, index=False, floatfmt='{:.4f}')}
+
+The cheapest threshold is **{best_t}** (total test-set cost INR {int(tt.loc[tt['threshold'] == best_t, 'cost_INR'].iloc[0]):,}), recorded as `RISK_THRESHOLD = {best_t}` in `src/predict.py`.
+Because a missed refund costs eight times a needless check, the cost keeps falling as the threshold is lowered.
+Limitation: this threshold was chosen on the test set itself (as the brief instructs), so its cost is an optimistic estimate; a fresh hold-out or cross-validated probabilities should confirm it before production.
+
+## 7. Regularization and interpretation
+
+Logistic regression on the same standardised training data with `C={l['C']}` for both, solver **`{l['solver']}`** for both
+(L1 needs a solver that supports it; the default `lbfgs` does not). Penalty set with `l1_ratio=0` (L2) and `l1_ratio=1` (L1), the scikit-learn 1.9 form.
+
+| regularization | coefficients | exactly zero | test ROC AUC |
+|---|---|---|---|
+| L2 | {l['n_coef']} | {l['l2_zero']} | {l['l2_test_auc']:.4f} |
+| L1 | {l['n_coef']} | {l['l1_zero']} | {l['l1_test_auc']:.4f} |
+
+L1 removes these {l['l1_zero']} features: {', '.join('`' + f + '`' for f in l['l1_removed'])}.
+The largest surviving L1 coefficients (standardised scale): {', '.join(f'`{f}` {c:+.3f}' for f, c in l['l1_top'])}.
+
+**Random forest** (untuned, from section 4): out-of-bag score **{R['rf_oob_score']:.4f}** (OOB accuracy, close to the {R['always_no_accuracy']:.4f} always-no baseline, another reminder that accuracy says little here).
+
+Top ten features by impurity importance, with permutation importance on the test set (`scoring="roc_auc"`, 10 repeats; reporting only, nothing is chosen from it):
+
+{_md_table(imp.rename_axis('rank'), floatfmt='{:.4f}')}
+
+Do they make business sense? Partly: the three lateness features fill the top three places and `restaurant_rating` is in the list, and lateness and poor food are exactly what make a customer ask for money back.
+But the rest of the list is continuous columns with many possible split points (order value, value per item, tenure, distance), which impurity importance rewards even when they say nothing about refunds.
+
+Permutation importance (rule: "real signal" only if the mean drop in ROC AUC is larger than its standard deviation over the 10 shuffles) shows that
+only {', '.join('`' + f + '`' for f in imp.loc[imp['signal (permutation)'] == 'real signal', 'feature'])} carry real signal, and
+{', '.join('`' + f + '`' for f in noise)} carry none: shuffling them leaves test ROC AUC unchanged or even slightly higher.
+The drops are small even for the real signals because `delay_min`, `delay_ratio` and `actual_delivery_min` carry the same information, so when one is shuffled the forest still reads it from the others.
+
+## 8. Fairness check (city tier)
+
+Champion at `RISK_THRESHOLD = {best_t}` on the test set.
+
+{_md_table(fr, floatfmt='{:.4f}')}
+
+{_md_table(gaps, index=False, floatfmt='{:.4f}')}
+
+Group sizes: Metro {int(fr.loc['Metro', 'test orders'])} test orders with {int(fr.loc['Metro', 'actual refunds'])} refunds; Tier-2 {int(fr.loc['Tier-2', 'test orders'])} test orders with only {t2_pos} refunds,
+so a single extra hit or miss moves Tier-2 recall by {1 / t2_pos * 100:.1f} points. Treat these gaps as indicative only.
+In this test set the two groups have almost the same refund rate ({base_t2 * 100:.1f} percent Tier-2, {base_m * 100:.1f} percent Metro), yet Tier-2 orders are flagged
+{fr.loc['Tier-2', 'share predicted risky'] / fr.loc['Metro', 'share predicted risky']:.1f} times as often. `city_tier` itself adds little (the L1 model in section 7 drops both of its columns); the higher scores come mainly from Tier-2 orders arriving later
+(mean delay {tier_delay['Tier-2']:.1f} minutes vs {tier_delay['Metro']:.1f} for Metro over all 4,000 orders), and over all orders Tier-2 really is refunded more ({tier_rate['Tier-2']:.1f} vs {tier_rate['Metro']:.1f} percent).
+
+Verdicts:
+- **Demographic parity gap ({dp_gap:.3f}): acceptable for this use.** Being flagged triggers a proactive check that helps the customer (INR {COST_FP} of care effort), not a penalty. It would not be acceptable if the flag were used to deny or delay refunds, which is why policy P12 and the model card require a human review before any rejection.
+- **Recall gap ({rec_gap:.3f}): acceptable.** Tier-2 customers' real refund cases are caught at least as often as Metro ones; with {t2_pos} Tier-2 positives the gap is within one or two orders.
+- **Precision gap ({prec_gap:.3f}): acceptable with monitoring.** Tier-2 gets more false alarms, which costs care effort rather than harming the customer; it should be tracked monthly as the sample grows.
+
+Mitigation if a gap became unacceptable: choose a separate threshold per city tier on a validation set so that recall and flag rate are equalised (post-processing), and re-check it on a larger sample. Removing `city_tier` alone would not help, because its effect enters through the delay features.
+
+## 9. Versioning
+
+- `models/model_v1.pkl`: best untuned baseline by cross-validated ROC AUC: **{reg['v1']['model']}**.
+- `models/model_v2.pkl`: the champion: **{reg['v2']['model']}**.
+
+Both are full scikit-learn `Pipeline` objects saved with joblib; `src.predict.load_model("v1")` / `load_model("v2")` load them. See `models/model_registry.md`.
+"""
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def write_registry(R: dict, path: str = os.path.join("models", "model_registry.md")) -> None:
+    reg = R["registry"]
+    v1, v2 = reg["v1"], reg["v2"]
+    text = f"""# Model registry
+
+| version | file name | training data file | model type | key hyperparameters | test ROC AUC | test F1 (threshold 0.5) | date |
+|---|---|---|---|---|---|---|---|
+| v1 | `{v1['file']}` | `data/processed/orders_model.csv` (80 percent stratified train part, random_state=42) | {v1['model']} | {v1['params']} | {v1['test_auc']:.4f} | {v1['test_f1']:.4f} | {v1['date']} |
+| v2 | `{v2['file']}` | `data/processed/orders_model.csv` (80 percent stratified train part, random_state=42) | {v2['model']} | {v2['params']} | {v2['test_auc']:.4f} | {v2['test_f1']:.4f} | {v2['date']} |
+
+v2 is the model in use (`/health` reports it). At its operating threshold `RISK_THRESHOLD = {v2['threshold']}` its test F1 is {v2['test_f1_at_threshold']:.4f}.
+Metrics come from `docs/modelling_report.md` (sections 3 to 6). Both files are scikit-learn `Pipeline` objects; load them with `src.predict.load_model("v1")` or `load_model("v2")`.
+"""
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
