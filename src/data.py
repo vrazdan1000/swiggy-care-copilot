@@ -122,13 +122,19 @@ def _parse_date(value) -> pd.Timestamp:
 
 # --------------------------------------------------------------------- reports
 def _md_table(df: pd.DataFrame, index: bool = True, floatfmt: str = "{:.2f}") -> str:
+    """Render a DataFrame as a Markdown table; integer columns stay integers, floats use floatfmt."""
     d = df.reset_index() if index else df
     cols = [str(c) for c in d.columns]
     lines = ["| " + " | ".join(cols) + " |", "|" + "|".join(["---"] * len(cols)) + "|"]
-    for _, r in d.iterrows():
+    for i in range(len(d)):
         cells = []
-        for v in r.tolist():
-            if isinstance(v, (float, np.floating)):
+        for c in d.columns:
+            v = d[c].iloc[i]
+            if isinstance(v, (bool, np.bool_)):
+                cells.append(str(bool(v)))
+            elif isinstance(v, (int, np.integer)):
+                cells.append(str(int(v)))
+            elif isinstance(v, (float, np.floating)):
                 cells.append(floatfmt.format(v))
             else:
                 cells.append(str(v))

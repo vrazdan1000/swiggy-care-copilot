@@ -91,6 +91,21 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+ID_TARGET_COLS = ["order_id", "customer_id", "refund_requested"]
+
+
+def model_matrix(df: pd.DataFrame, n_segments: int) -> pd.DataFrame:
+    """Numeric model matrix (Part B): features from build_features plus a `segment` column,
+    with distance_band and segment one-hot encoded on fixed categories. IDs and target removed."""
+    X = df.drop(columns=[c for c in ID_TARGET_COLS if c in df.columns]).copy()
+    band = pd.get_dummies(pd.Categorical(X.pop("distance_band"), categories=DISTANCE_LABELS),
+                          prefix="distance_band", dtype=int)
+    seg = pd.get_dummies(pd.Categorical(X.pop("segment").astype(int), categories=list(range(n_segments))),
+                         prefix="segment", dtype=int)
+    band.index = seg.index = X.index
+    return pd.concat([X, band, seg], axis=1).astype(float)
+
+
 def main() -> None:
     clean = read_clean_orders()
     feats = build_features(clean)
