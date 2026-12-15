@@ -104,7 +104,7 @@ def main(path: str = os.path.join("docs", "text_report.md")) -> None:
     special = tk.index[tk["ticket_text"].str.contains(r"http|@support|#ORD", regex=True)].tolist()[:3]
     ex_ids = list(dict.fromkeys(special + ex_ids))[:5]
     examples = pd.DataFrame({"ticket_id": tk.loc[ex_ids, "ticket_id"],
-                             "original": tk.loc[ex_ids, "ticket_text"].str.replace("|", "/", regex=False),
+                             "original": tk.loc[ex_ids, "ticket_text"].map(lambda t: "`" + t.replace("|", "/") + "`"),   # code span: no clickable links
                              "clean_text (tokens)": tk.loc[ex_ids, "ticket_text"].map(lambda s: " ".join(clean_text(s))),
                              "preprocess (stop words removed, stemmed)": tk.loc[ex_ids, "prep"]})
     stem = PorterStemmer()
@@ -178,7 +178,7 @@ def main(path: str = os.path.join("docs", "text_report.md")) -> None:
                     break
                 other_pred = preds[other if name == better else better][list(te["ticket_id"]).index(tid)]
                 made_by = name + (" and " + (other if name == better else better) if other_pred != true else " only")
-                errs.append({"ticket_id": tid, "ticket text": text.replace("|", "/"), "true": true, "predicted": pr,
+                errs.append({"ticket_id": tid, "ticket text": "`" + text.replace("|", "/") + "`", "true": true, "predicted": pr,
                              "made by": made_by, "likely cause": likely_cause(text, true, pr)})
     errors = pd.DataFrame(errs)
     check = classify_ticket("my order has not arrived and it is late")
@@ -221,7 +221,7 @@ Both matrices are built over the preprocessed tickets (`analyzer=preprocess`).
 {_md_table(mats, index=False)}
 
 **Manual TF-IDF.** `tfidf_manual(corpus, doc_index, term)` uses tf = count of term / total terms in the document and idf = ln(total documents / documents containing the term).
-Ticket {tk.loc[di, 'ticket_id']} (index {di}): "{tk.loc[di, 'ticket_text']}"
+Ticket {tk.loc[di, 'ticket_id']} (index {di}): `{tk.loc[di, 'ticket_text']}`
 -> preprocessed tokens: `{' '.join(doc)}` ({len(doc)} terms).
 
 | step | value |

@@ -12,11 +12,11 @@ On all 900 tickets the cleaned text contains no web address, mention, hashtag, o
 
 | ticket_id | original | clean_text (tokens) | preprocess (stop words removed, stemmed) |
 |---|---|---|---|
-| T0261 | incomplete order delivered, the raita is absent https://help.example.com/t/6474 | incomplete order delivered the raita is absent | incomplet order deliv raita absent |
-| T0471 | cancelled my order last week and the money has not returned, please help https://help.example.com/t/5162 | cancelled my order last week and the money has not returned please help | cancel order week money return help |
-| T0542 | how many more days will the refund take to reflect, also why is my dinner so delayed, please help order #ORD003456 | how many more days will the refund take to reflect also why is my dinner so delayed please help | day refund reflect dinner delay help |
-| T0545 | I was promised a refund but nothing has come back to my account, very disappointed!!! | i was promised a refund but nothing has come back to my account very disappointed | promis refund come account disappoint |
-| T0161 | GOT PANEER INSTEAD OF CHICKEN, WRONG ITEM DELIVERED, THIS IS URGENT | got paneer instead of chicken wrong item delivered this is urgent | got paneer instead chicken wrong item deliv urgent |
+| T0261 | `incomplete order delivered, the raita is absent https://help.example.com/t/6474` | incomplete order delivered the raita is absent | incomplet order deliv raita absent |
+| T0471 | `cancelled my order last week and the money has not returned, please help https://help.example.com/t/5162` | cancelled my order last week and the money has not returned please help | cancel order week money return help |
+| T0542 | `how many more days will the refund take to reflect, also why is my dinner so delayed, please help order #ORD003456` | how many more days will the refund take to reflect also why is my dinner so delayed please help | day refund reflect dinner delay help |
+| T0545 | `I was promised a refund but nothing has come back to my account, very disappointed!!!` | i was promised a refund but nothing has come back to my account very disappointed | promis refund come account disappoint |
+| T0161 | `GOT PANEER INSTEAD OF CHICKEN, WRONG ITEM DELIVERED, THIS IS URGENT` | got paneer instead of chicken wrong item delivered this is urgent | got paneer instead chicken wrong item deliv urgent |
 
 **Stemming versus lemmatization.** Words from this corpus where the two techniques differ:
 
@@ -40,7 +40,7 @@ Both matrices are built over the preprocessed tickets (`analyzer=preprocess`).
 | TF-IDF (TfidfVectorizer) | 170 | (900, 170) | 5928 | 96.13 |
 
 **Manual TF-IDF.** `tfidf_manual(corpus, doc_index, term)` uses tf = count of term / total terms in the document and idf = ln(total documents / documents containing the term).
-Ticket T0542 (index 13): "how many more days will the refund take to reflect, also why is my dinner so delayed, please help order #ORD003456"
+Ticket T0542 (index 13): `how many more days will the refund take to reflect, also why is my dinner so delayed, please help order #ORD003456`
 -> preprocessed tokens: `day refund reflect dinner delay help` (6 terms).
 
 | step | value |
@@ -179,11 +179,11 @@ Wrong predictions (the better classifier's errors first, then the other's):
 
 | ticket_id | ticket text | true | predicted | made by | likely cause |
 |---|---|---|---|---|---|
-| T0010 | My order is very late, it was supposed to arrive 54 minutes ago, also where is my refund!!! https://help.example.com/t/4665 | late_delivery | refund_status | MiniLM + MLP only | second, distracting complaint: the 'also ...' clause is a refund status complaint, so the ticket genuinely contains two categories and the classifier followed the second one |
-| T0596 | Cancelled my order last week and the money has not returned, also they packed the wrong item and forgot the extra side, this is urgent!!! | refund_status | wrong_or_missing_item | MiniLM + MLP and TF-IDF + LR | second, distracting complaint: the 'also ...' clause is a wrong or missing item complaint, so the ticket genuinely contains two categories and the classifier followed the second one |
-| T0514 | cancelled my order last week and the money has not returned, also the app crashes every time I open the cart, thanks order #ORD000755 @support #worstservice | refund_status | app_or_account | MiniLM + MLP and TF-IDF + LR | second, distracting complaint: the 'also ...' clause is an app or account complaint, so the ticket genuinely contains two categories and the classifier followed the second one |
-| T0646 | The food was cold and tasted stale when it arrived, also i was promised a refund but nothing has come back to my account, this is urgent!!! | food_quality | refund_status | MiniLM + MLP only | second, distracting complaint: the 'also ...' clause is a refund status complaint, so the ticket genuinely contains two categories and the classifier followed the second one |
-| T0091 | the delivery partner is taking forever and the tracker is stuck, also the promo code field does not load and the screen goes blank | late_delivery | app_or_account | MiniLM + MLP and TF-IDF + LR | second, distracting complaint: the 'also ...' clause is an app or account complaint, so the ticket genuinely contains two categories and the classifier followed the second one |
+| T0010 | `My order is very late, it was supposed to arrive 54 minutes ago, also where is my refund!!! https://help.example.com/t/4665` | late_delivery | refund_status | MiniLM + MLP only | second, distracting complaint: the 'also ...' clause is a refund status complaint, so the ticket genuinely contains two categories and the classifier followed the second one |
+| T0596 | `Cancelled my order last week and the money has not returned, also they packed the wrong item and forgot the extra side, this is urgent!!!` | refund_status | wrong_or_missing_item | MiniLM + MLP and TF-IDF + LR | second, distracting complaint: the 'also ...' clause is a wrong or missing item complaint, so the ticket genuinely contains two categories and the classifier followed the second one |
+| T0514 | `cancelled my order last week and the money has not returned, also the app crashes every time I open the cart, thanks order #ORD000755 @support #worstservice` | refund_status | app_or_account | MiniLM + MLP and TF-IDF + LR | second, distracting complaint: the 'also ...' clause is an app or account complaint, so the ticket genuinely contains two categories and the classifier followed the second one |
+| T0646 | `The food was cold and tasted stale when it arrived, also i was promised a refund but nothing has come back to my account, this is urgent!!!` | food_quality | refund_status | MiniLM + MLP only | second, distracting complaint: the 'also ...' clause is a refund status complaint, so the ticket genuinely contains two categories and the classifier followed the second one |
+| T0091 | `the delivery partner is taking forever and the tracker is stuck, also the promo code field does not load and the screen goes blank` | late_delivery | app_or_account | MiniLM + MLP and TF-IDF + LR | second, distracting complaint: the 'also ...' clause is an app or account complaint, so the ticket genuinely contains two categories and the classifier followed the second one |
 
 **Routing choice: MiniLM embeddings + MLP** (`ROUTING_CLASSIFIER = "mlp"` in `src/text.py`), because it has the higher macro-F1
 (0.9722 vs 0.9500) and fewer errors. This choice is made on the test set, as the brief allows, so the winning score is slightly optimistic,
