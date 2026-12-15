@@ -44,6 +44,7 @@ python -m src.rag_eval          # Part D: docs/rag_report.md
 python -m src.agent_eval        # Part E: docs/agent_report.md
 python -m src.api_log           # Part F: starts the API on localhost, docs/api_log.md, data/processed/risk_predictions.csv
 uvicorn app:app --host 127.0.0.1 --port 8000    # Part F: serve the API yourself
+python tests/check_acceptance.py                # re-checks every acceptance criterion of Parts A to F (189 checks)
 ```
 
 ## Repository layout
@@ -81,6 +82,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000    # Part F: serve the API yourself
 ├── models/                       model_v1.pkl, model_v2.pkl, segmenter.pkl, ticket_tfidf_v1.pkl, ticket_mlp_v1.pt,
 │                                 model_registry.md, *_results.json (numbers behind the reports)
 ├── prompts/system_prompt.md      Part D: static prompt sections (Goal, Constraint, Format, Example)
+├── tests/check_acceptance.py     acceptance-criteria checks for Parts A to F
 └── docs/                         data_audit.md, eda_findings.md, modelling_report.md, text_report.md,
                                   rag_report.md, agent_report.md, api_log.md
 ```
