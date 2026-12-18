@@ -13,11 +13,11 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 
 The server only listens on 127.0.0.1. Interactive docs are then served locally at `/docs`.
 Before logging, one warm-up call per endpoint loads the models into memory (not logged as examples):
-/predict-risk 24 ms, /triage 4576 ms, /ask 33 ms. The timings below are for a warm server.
+/predict-risk 20 ms, /triage 3233 ms, /ask 36 ms. The timings below are for a warm server.
 
 ## GET /health
 
-**GET /health** -> HTTP 200 in **1.5 ms**
+**GET /health** -> HTTP 200 in **1.7 ms**
 
 Request:
 ```json
@@ -42,7 +42,7 @@ The rejected request has `order_hour` 30, an unknown `payment_mode` and no `cust
 
 #### 1. valid request
 
-**POST /predict-risk** -> HTTP 200 in **15.5 ms**
+**POST /predict-risk** -> HTTP 200 in **24.1 ms**
 
 Request:
 ```json
@@ -83,7 +83,7 @@ Response:
 
 #### 2. valid request
 
-**POST /predict-risk** -> HTTP 200 in **12.2 ms**
+**POST /predict-risk** -> HTTP 200 in **16.3 ms**
 
 Request:
 ```json
@@ -124,7 +124,7 @@ Response:
 
 #### 3. valid request
 
-**POST /predict-risk** -> HTTP 200 in **12.3 ms**
+**POST /predict-risk** -> HTTP 200 in **19.4 ms**
 
 Request:
 ```json
@@ -165,7 +165,7 @@ Response:
 
 #### 4. rejected (invalid input)
 
-**POST /predict-risk** -> HTTP 422 in **1.2 ms**
+**POST /predict-risk** -> HTTP 422 in **2.0 ms**
 
 Request:
 ```json
@@ -258,7 +258,7 @@ Response:
 
 #### 1. valid request
 
-**POST /triage** -> HTTP 200 in **14.5 ms**
+**POST /triage** -> HTTP 200 in **12.3 ms**
 
 Request:
 ```json
@@ -277,7 +277,7 @@ Response:
 
 #### 2. valid request
 
-**POST /triage** -> HTTP 200 in **10.7 ms**
+**POST /triage** -> HTTP 200 in **12.7 ms**
 
 Request:
 ```json
@@ -296,7 +296,7 @@ Response:
 
 #### 3. valid request
 
-**POST /triage** -> HTTP 200 in **12.0 ms**
+**POST /triage** -> HTTP 200 in **10.8 ms**
 
 Request:
 ```json
@@ -315,7 +315,7 @@ Response:
 
 #### 4. rejected (invalid input)
 
-**POST /triage** -> HTTP 422 in **1.3 ms**
+**POST /triage** -> HTTP 422 in **8.2 ms**
 
 Request:
 ```json
@@ -350,7 +350,7 @@ The rejected request sends a number as the message and an empty session_id.
 
 #### 1. valid request
 
-**POST /ask** -> HTTP 200 in **44.1 ms**
+**POST /ask** -> HTTP 200 in **46.8 ms**
 
 Request:
 ```json
@@ -463,7 +463,7 @@ Response:
 
 #### 2. valid request
 
-**POST /ask** -> HTTP 200 in **46.6 ms**
+**POST /ask** -> HTTP 200 in **51.8 ms**
 
 Request:
 ```json
@@ -575,7 +575,7 @@ Response:
 
 #### 3. valid request
 
-**POST /ask** -> HTTP 200 in **40.6 ms**
+**POST /ask** -> HTTP 200 in **36.5 ms**
 
 Request:
 ```json
@@ -663,7 +663,7 @@ Response:
 
 #### 4. rejected (invalid input)
 
-**POST /ask** -> HTTP 422 in **1.7 ms**
+**POST /ask** -> HTTP 422 in **2.0 ms**
 
 Request:
 ```json
@@ -709,15 +709,15 @@ Timed in-process with `time.perf_counter()` on a warm model (champion v2, thresh
 
 | mode | total time (ms) | orders | time per order (ms) |
 |---|---|---|---|
-| real-time: predict_one (100 calls) | 983.61 | 100 | 9.84 |
-| batch: predict_batch (4,000 orders, one call) | 29.92 | 4000 | 0.01 |
+| real-time: predict_one (100 calls) | 1221.40 | 100 | 12.21 |
+| batch: predict_batch (4,000 orders, one call) | 32.24 | 4000 | 0.01 |
 
 Batch output: `data/processed/risk_predictions.csv` (4,000 rows; 534 orders flagged risky at 0.2).
 
 **Agreement check (20 orders spread over the file):** the largest difference between `predict_batch`'s in-memory probabilities and `predict_one` is **0.000e+00** (requirement 1e-9);
 after writing and re-reading the CSV it is 8.327e-17 (requirement 1e-6).
 
-**Which mode for which care use case.** Batch scoring costs about 0.007 ms per order against 9.8 ms for a single call,
+**Which mode for which care use case.** Batch scoring costs about 0.008 ms per order against 12.2 ms for a single call,
 because the model, segment lookup and feature building are applied to the whole table at once.
 Use **batch** for the nightly (or hourly) proactive-check list: score all of the day's delivered orders, then send the ones above the threshold to care before customers complain, where nobody is waiting on the answer.
 Use **real-time** (`/predict-risk`, the agent's `predict_refund_risk`, `/triage`, `/ask`) whenever a customer or agent is waiting: a live chat message, an incoming ticket that must be routed in seconds, or a care executive opening one order.
